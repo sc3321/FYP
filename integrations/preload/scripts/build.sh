@@ -1,31 +1,30 @@
 #!/usr/bin/env bash
-# Exit immediately if any command fails (saves debugging time!)
-set -e
+# Builds the LD_PRELOAD interceptor (libgpuphase_preload.so) against the
+# repo's single phaseguard library.
+set -euo pipefail
 
-ROOT=~/"FYP/llama_validation/cudaInterceptor"
+PRELOAD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "${PRELOAD_DIR}/../../config.env"
 
-echo "🧹 Cleaning and creating build directory..."
-rm -rf "$ROOT/build"
-mkdir -p "$ROOT/build"
+PG="${FYP_ROOT}/phaseguard"
+BUILD="${PRELOAD_DIR}/build"
 
-echo "📦 Building static library libphaseguard.a..."
-# Compile .cpp files from both subdirectories
-g++ -fPIC -c -O2 -std=c++17 \
-    -I "$ROOT/phaseGuard/include" \
-    "$ROOT/phaseGuard/src/phaseLib/"*.cpp \
-    "$ROOT/phaseGuard/src/policy/"*.cpp
+rm -rf "$BUILD"
+mkdir -p "$BUILD/obj"
 
-ar rcs "$ROOT/build/libphaseguard.a" *.o
-rm *.o
+echo "Building libphaseguard.a ..."
+for src in "$PG"/src/phaseLib/*.cpp "$PG"/src/policy/*.cpp; do
+  g++ -fPIC -c -O2 -std=c++17 -I "$PG/include" "$src" -o "$BUILD/obj/$(basename "${src%.cpp}").o"
+done
+ar rcs "$BUILD/libphaseguard.a" "$BUILD"/obj/*.o
 
-echo "🚀 Building shared object preload library..."
+echo "Building libgpuphase_preload.so ..."
 g++ -fPIC -shared -O2 -std=c++17 \
-    -I "$ROOT/phaseGuard/include" \
-    -I /usr/local/cuda/include \
-    "$ROOT/syncInterceptor.cpp" \
-    -L "$ROOT/build" -lphaseguard \
+    -I "$PG/include" \
+    -I "${CUDA_HOME}/include" \
+    "${PRELOAD_DIR}/syncInterceptor.cpp" \
+    -L "$BUILD" -lphaseguard \
     -ldl -lpthread -lrt \
-    -o "$ROOT/build/libgpuphase_preload.so"
+    -o "$BUILD/libgpuphase_preload.so"
 
-echo "🎉 Build finished successfully!"
-
+echo "Done: $BUILD/libgpuphase_preload.so"

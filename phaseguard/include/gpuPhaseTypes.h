@@ -5,7 +5,6 @@
 #include <ctime>
 #include <vector>
 #include <string>
-#include <event2/event_struct.h>
 #include <stack>
 #include <stdlib.h>
 #include <time.h>
@@ -56,6 +55,7 @@ class gpuPhase{
 
 struct active_Phases{
    std::vector<gpuPhase> curPhases;
+   pthread_mutex_t addPhaseAllowed; 
 };
 
 class phaseManager{

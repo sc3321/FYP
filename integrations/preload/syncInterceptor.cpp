@@ -1,4 +1,4 @@
-#include "phaseGuard/include/gpuPhaseTypes.h"
+#include "gpuPhaseTypes.h"
 #include <cuda_runtime_api.h> 
 #include <dlfcn.h>
 #include <cstdio>

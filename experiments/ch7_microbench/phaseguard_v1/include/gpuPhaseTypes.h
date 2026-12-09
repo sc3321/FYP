@@ -4,7 +4,6 @@
 #include <atomic>
 #include <ctime>
 #include <string>
-#include <event2/event_struct.h>
 #include <stack>
 #include <stdlib.h>
 #include <time.h>

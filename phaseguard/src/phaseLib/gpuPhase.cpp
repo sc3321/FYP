@@ -128,7 +128,15 @@ phaseManager::phaseManager(){
    }
    setPolicyMode();
    policyManagerHandler = ::new (rawBytesPolicy) policyManager(*memoryManager);
-
+    
+   pthread_mutexattr_t attr;
+   pthread_mutexattr_init(&attr);
+   pthread_mutexattr_setpshared(&attr, PTHREAD_PROCESS_SHARED);
+   pthread_mutexattr_setrobust(&attr, PTHREAD_MUTEX_ROBUST);
+   pthread_mutex_init(&(activePhases.addPhaseAllowed), &attr);
+   pthread_mutexattr_destroy(&attr);
+    
+   
    policyManagerHandler->readPolicyData("startup");
 
    startSamplingIfRequested();
@@ -141,13 +149,16 @@ void phaseManager::setPhaseData(gpuPhase& curPhase){
 }
 
 void phaseManager::updatePhaseTable(gpuPhase& newPhase){
+    
+    robustLockGuard lock(activePhases.addPhaseAllowed);
 
-   if(!activePhases.curPhases.empty()){
+    if(!activePhases.curPhases.empty()){
        gpuPhase& ref = activePhases.curPhases.front();
        newPhase.phaseMetadata.parentId = ref.phaseMetadata.phaseId.second;
        newPhase.phaseMetadata.depth = ref.phaseMetadata.depth + 1;
-   }
-   activePhases.curPhases.insert(activePhases.curPhases.begin(), newPhase);
+    }
+    activePhases.curPhases.insert(activePhases.curPhases.begin(), newPhase);
+   
 }
 
 phaseID phaseManager::phaseBegin(const char* semanticIdentifier, workload_Class priority, granularity granularity, bool usePolicy){
@@ -160,6 +171,7 @@ phaseID phaseManager::phaseBegin(const char* semanticIdentifier, workload_Class 
 }
 
 void phaseManager::phaseEnd(phaseID idToEnd){
+    robustLockGuard lock(activePhases.addPhaseAllowed);
     gpuPhase* endPhase = nullptr;
     for(size_t i = 0; i < activePhases.curPhases.size(); ++i){
         if(activePhases.curPhases[i].phaseMetadata.phaseId == idToEnd){

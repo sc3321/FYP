@@ -14,11 +14,13 @@
 set -euo pipefail
 
 # ---------- Paths -------------------------------------------------------------
-ROOT="/home/sc3321/FYP/llama_validation"
-INSTR_SERVER="${INSTR_SERVER:-${ROOT}/llama.cpp/build/bin/llama-server}"
-VANILLA_SERVER="${VANILLA_SERVER:-${HOME}/llama-vanilla/build/bin/llama-server}"
-PRELOAD_SO="${PRELOAD_SO:-${ROOT}/cudaInterceptor/build/libgpuphase_preload.so}"
-MODEL="${MODEL:-${ROOT}/models/qwen2.5-0.5b-instruct-q4_k_m.gguf}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/../../../config.env"
+ROOT="${FYP_ROOT}/experiments/ch7_llama"
+INSTR_SERVER="${INSTR_SERVER:-${LLAMA_SERVER}}"
+VANILLA_SERVER="${VANILLA_SERVER}"
+PRELOAD_SO="${PRELOAD_SO:-${FYP_ROOT}/integrations/preload/build/libgpuphase_preload.so}"
+MODEL="${MODEL}"
 
 # ---------- Knobs -------------------------------------------------------------
 # Fewer reps than overhead/matrix runs: this experiment is about structural

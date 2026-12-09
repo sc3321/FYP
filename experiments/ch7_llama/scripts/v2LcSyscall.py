@@ -43,7 +43,7 @@ Outputs
 Usage
 -----
 python3 lc_syscall_analysis_v2.py \
-  --matrix-root /home/sc3321/FYP/llama_validation/runs/llama_phase_matrix_YYYYMMDD_HHMMSS \
+  --matrix-root experiments/ch7_llama/runs/llama_phase_matrix_YYYYMMDD_HHMMSS \
   --out-dir ./lc_analysis \
   --cases C D E F G H J K
 """

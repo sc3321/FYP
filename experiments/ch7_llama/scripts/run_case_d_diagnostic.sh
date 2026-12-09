@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="/home/sc3321/FYP/llama_validation"
-SERVER="${ROOT}/llama.cpp/build/bin/llama-server"
-MODEL="${ROOT}/models/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/../../../config.env"
+ROOT="${FYP_ROOT}/experiments/ch7_llama"
+SERVER="${LLAMA_SERVER}"
+MODEL="${MODEL}"
 
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
 OUT_ROOT="${ROOT}/runs/diagnostic_caseD_${TIMESTAMP}"

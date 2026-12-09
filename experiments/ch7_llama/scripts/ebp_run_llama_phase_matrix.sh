@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="/home/sc3321/FYP/llama_validation"
-SERVER="${ROOT}/llama.cpp/build/bin/llama-server"
-MODEL="${ROOT}/models/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/../../../config.env"
+ROOT="${FYP_ROOT}/experiments/ch7_llama"
+SERVER="${LLAMA_SERVER}"
+MODEL="${MODEL}"
 
 # Base output dir. When N_REPS > 1 each replicate goes into a repNN/ subdir.
 OUT_ROOT_BASE="${ROOT}/runs/llama_phase_matrix_$(date +%Y%m%d_%H%M%S)"
@@ -63,7 +65,7 @@ LC_BE_LAUNCH_GAP_SEC=0.20
 # ------------------------------------------------------------------------------
 EBPF_TRACE="${EBPF_TRACE:-1}"
 EBPF_TRACE_IOCTL="${EBPF_TRACE_IOCTL:-0}"
-EBPF_TRACER="${EBPF_TRACER:-${ROOT}/../ebpf/syscallTrace/syscall_trace}"
+EBPF_TRACER="${EBPF_TRACER:-${FYP_ROOT}/tools/ebpf/syscallTrace/syscall_trace}"
 EBPF_ATTACH_SETTLE_SEC="${EBPF_ATTACH_SETTLE_SEC:-0.5}"
 EBPF_PID=""
 

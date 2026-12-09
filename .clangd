@@ -1,8 +1,14 @@
+# Editor-only settings. Point --cuda-path at your toolkit if it is not in
+# /usr/local/cuda (lab machine: /vol/cuda/12.9.0).
 CompileFlags:
   Add:
-    - -Iinclude
-    - -I/vol/cuda/12.9.0/include
-    - --cuda-path=/vol/cuda/12.9.0
-    - -x
-    - cuda
-
+    - -Iphaseguard/include
+    - --cuda-path=/usr/local/cuda
+  Remove:
+    - -forward-unknown-to-host-compiler
+---
+If:
+  PathMatch: .*\.cu
+CompileFlags:
+  Add:
+    - -xcuda

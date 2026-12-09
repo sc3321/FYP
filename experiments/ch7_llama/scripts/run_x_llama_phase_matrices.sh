@@ -18,7 +18,9 @@ set -euo pipefail
 # a master repeated-run output directory.
 # ==============================================================================
 
-ROOT="/home/sc3321/FYP/llama_validation"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/../../../config.env"
+ROOT="${FYP_ROOT}/experiments/ch7_llama"
 RUNNER="${ROOT}/scripts/run_llama_phase_matrix.sh"
 ANALYSER="${ROOT}/scripts/analyse_llama_phase_matrix.py"
 
@@ -189,11 +191,11 @@ cp "$ANALYSER" "${MASTER_OUT}/scripts_used/analyse_llama_phase_matrix.py"
   cat "${MASTER_OUT}/expected_cases.txt"
   echo
   echo "===== git status llama.cpp ====="
-  if [[ -d "${ROOT}/llama.cpp/.git" ]]; then
-    git -C "${ROOT}/llama.cpp" rev-parse HEAD || true
-    git -C "${ROOT}/llama.cpp" status --short || true
+  if [[ -d "${LLAMA_CPP_DIR}/.git" ]]; then
+    git -C "${LLAMA_CPP_DIR}" rev-parse HEAD || true
+    git -C "${LLAMA_CPP_DIR}" status --short || true
   else
-    echo "No git repo found at ${ROOT}/llama.cpp"
+    echo "No git repo found at ${LLAMA_CPP_DIR}"
   fi
   echo
   echo "===== nvidia-smi before ====="

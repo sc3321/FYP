@@ -1,8 +1,30 @@
+# Build output
 build/
+bin/
+*.o
+*.a
+*.so
+*.skel.h
+__pycache__/
+*.pyc
+
+# Run output: keep raw data out of git, back it up elsewhere (see README)
 **/runs/
-**/trace.*
-**/*.txt
 **/out/
-llama_validation/llama.cpp/
-llama_validation/models/
-!dvfs/*
+**/trace.*
+*.nsys-rep
+*.sqlite
+*.strace
+
+# Fetched dependencies and models
+/third_party/
+/models/
+*.gguf
+
+# Machine-local overrides of config.env
+config.local.env
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/

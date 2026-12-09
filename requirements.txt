@@ -1,0 +1,10 @@
+# Analysis and plotting scripts (Python 3.12 on the lab machine).
+# numpy/pandas pinned to what fyp_full.yml recorded; matplotlib and scipy
+# were not pinned there.
+numpy==2.2.6
+pandas==3.0.0
+matplotlib
+scipy
+
+# Only for experiments/ch4_characterisation/phase2/models/hf.py:
+# transformers==4.57.6

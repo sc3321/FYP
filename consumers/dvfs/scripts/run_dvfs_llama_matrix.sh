@@ -4,7 +4,6 @@ set -euo pipefail
 # ==============================================================================
 # Run the llama.cpp phase matrix with the DVFS daemon active.
 #
-# Place at:  ~/FYP/dvfs/scripts/run_dvfs_llama_matrix.sh
 #
 # Usage:
 #   ./run_dvfs_llama_matrix.sh                       # 1 run, 'continuous' set (3 cases)
@@ -16,12 +15,12 @@ set -euo pipefail
 # caches sudo, guarantees the power limit is restored on exit, then delegates.
 # The per-case daemon lifecycle lives inside run_llama_phase_matrix.sh.
 #
-# DVFS output:  dvfs/runs/<matrix_run_name>/<caseName>/dvfs_log.csv
+# DVFS output:  consumers/dvfs/runs/<matrix_run_name>/<caseName>/dvfs_log.csv
 # ==============================================================================
 
 DVFS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FYP_ROOT="$(cd "${DVFS_DIR}/.." && pwd)"
-LLAMA_ROOT="${FYP_ROOT}/llama_validation"
+source "${DVFS_DIR}/../../config.env"
+LLAMA_ROOT="${FYP_ROOT}/experiments/ch7_llama"
 
 N_RUNS="${1:-1}"
 RUN_SET="${2:-continuous}"

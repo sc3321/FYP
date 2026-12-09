@@ -4,21 +4,19 @@ set -euo pipefail
 # ==============================================================================
 # Build script for the DVFS daemon and the power/clock test binaries.
 #
-# Place at:  ~/FYP/dvfs/build_dvfs.sh
 # Usage:
 #   ./build_dvfs.sh              # build daemon + test binaries
 #   ./build_dvfs.sh daemon       # build daemon only
 #   ./build_dvfs.sh test         # build test binaries only
 #   ./build_dvfs.sh clean        # remove bin/
 #
-# Outputs to  dvfs/bin/
+# Outputs to  consumers/dvfs/bin/ (gitignored)
 # ==============================================================================
 
 DVFS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-FYP_ROOT="$(cd "${DVFS_DIR}/.." && pwd)"
+source "${DVFS_DIR}/../../config.env"
 
-PHASEGUARD="${FYP_ROOT}/phaseGuard"
-PHASEGUARD_LLAMA="${FYP_ROOT}/llama_validation/phaseGuard"
+PHASEGUARD="${FYP_ROOT}/phaseguard"
 BIN_DIR="${DVFS_DIR}/bin"
 
 TARGET="${1:-all}"
@@ -35,6 +33,7 @@ fi
 # ------------------------------------------------------------------------------
 NVML_INC=""
 for d in \
+    "${CUDA_HOME}/include" \
     /usr/local/cuda/include \
     /usr/local/cuda-12.7/include \
     /usr/local/cuda-12.6/include \
@@ -79,6 +78,7 @@ done
 # 2. CUDA toolkit stubs.
 if [[ ${#NVML_LINK[@]} -eq 0 ]]; then
   for d in \
+      "${CUDA_HOME}/lib64/stubs" \
       /usr/local/cuda/lib64/stubs \
       /usr/local/cuda-12.7/lib64/stubs \
       /usr/local/cuda-12.6/lib64/stubs ; do
@@ -105,29 +105,6 @@ if [[ ${#NVML_LINK[@]} -eq 0 ]]; then
   echo "       libnvidia-ml.so.1 via ldconfig." >&2
   echo "       Diagnose with:  find / -name 'libnvidia-ml.so*' 2>/dev/null" >&2
   exit 1
-fi
-
-# ------------------------------------------------------------------------------
-# Guard against divergence between the two phaseGuard trees.
-#
-# The daemon includes ${PHASEGUARD}/include/memManager.h and links
-# ${PHASEGUARD}/src/policy/memManager.cpp. The llama servers build against
-# ${PHASEGUARD_LLAMA}. If policyData's layout differs between the two, the
-# daemon misreads shared memory with no error at any level: no compile error,
-# no link error, no runtime error, just wrong counter values.
-# ------------------------------------------------------------------------------
-if [[ -f "${PHASEGUARD_LLAMA}/include/memManager.h" ]]; then
-  if ! diff -q "${PHASEGUARD}/include/memManager.h" \
-                "${PHASEGUARD_LLAMA}/include/memManager.h" >/dev/null; then
-    echo "ERROR: memManager.h differs between the two phaseGuard trees." >&2
-    echo "       policyData's layout must be identical or the daemon will" >&2
-    echo "       silently misread shared memory. Reconcile first:" >&2
-    echo "         diff ${PHASEGUARD}/include/memManager.h ${PHASEGUARD_LLAMA}/include/memManager.h" >&2
-    exit 1
-  fi
-  echo "phaseGuard layout check:  OK (both trees identical)"
-else
-  echo "WARNING: ${PHASEGUARD_LLAMA}/include/memManager.h not found; skipping layout check." >&2
 fi
 
 mkdir -p "$BIN_DIR"

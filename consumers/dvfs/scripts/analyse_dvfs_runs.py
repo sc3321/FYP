@@ -12,8 +12,9 @@ Usage:
   python3 analyse_dvfs_runs.py [dvfs_runs_dir] [llama_runs_dir]
 
 Defaults:
-  dvfs_runs_dir  = ~/FYP/dvfs/runs
-  llama_runs_dir = ~/FYP/llama_validation/runs
+  dvfs_runs_dir  = <repo>/consumers/dvfs/runs
+                   (the Aug 2026 data is in consumers/dvfs/data/2026-08_matrix_runs)
+  llama_runs_dir = <repo>/experiments/ch7_llama/runs
 
 What each output file contains
 -------------------------------
@@ -232,8 +233,9 @@ def read_config(case_dir: Path):
 # ---------------------------------------------------------------------------
 
 def main():
-    default_dvfs  = Path.home() / "FYP/dvfs/runs"
-    default_llama = Path.home() / "FYP/llama_validation/runs"
+    repo_root     = Path(__file__).resolve().parents[3]
+    default_dvfs  = repo_root / "consumers/dvfs/runs"
+    default_llama = repo_root / "experiments/ch7_llama/runs"
 
     dvfs_root  = Path(sys.argv[1]) if len(sys.argv) > 1 else default_dvfs
     llama_root = Path(sys.argv[2]) if len(sys.argv) > 2 else default_llama

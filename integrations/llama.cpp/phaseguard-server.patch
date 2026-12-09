@@ -1,0 +1,329 @@
+diff --git a/tools/CMakeLists.txt b/tools/CMakeLists.txt
+index a60d3dab..36772e00 100644
+--- a/tools/CMakeLists.txt
++++ b/tools/CMakeLists.txt
+@@ -22,6 +22,7 @@ else()
+     add_subdirectory(perplexity)
+     add_subdirectory(quantize)
+     if (LLAMA_BUILD_SERVER)
++        add_subdirectory(phaseGuard)  # phaseGuard instrumentation (FYP)
+         add_subdirectory(ui)
+         add_subdirectory(cli)
+         add_subdirectory(server)
+diff --git a/tools/server/CMakeLists.txt b/tools/server/CMakeLists.txt
+index 7d427431..0d4e9beb 100644
+--- a/tools/server/CMakeLists.txt
++++ b/tools/server/CMakeLists.txt
+@@ -25,7 +25,7 @@ endif()
+ 
+ target_include_directories(${TARGET} PRIVATE ../mtmd)
+ target_include_directories(${TARGET} PRIVATE ${CMAKE_SOURCE_DIR})
+-target_link_libraries(${TARGET} PUBLIC llama-common mtmd ${CMAKE_THREAD_LIBS_INIT})
++target_link_libraries(${TARGET} PUBLIC llama-common mtmd phaseGuard ${CMAKE_THREAD_LIBS_INIT})
+ 
+ # llama-server-impl: server logic, reusable by app
+ 
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index a5a68825..2678a2aa 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -1,4 +1,4 @@
+-
++#include "../phaseGuard/include/gpuPhaseTypes.h"
+ #include "server-context.h"
+ #include "server-chat.h"
+ #include "server-common.h"
+@@ -37,49 +37,28 @@ using json = nlohmann::ordered_json;
+ 
+ constexpr int HTTP_POLLING_SECONDS = 1;
+ 
+-static uint32_t server_n_outputs_max(const common_params & params) {
+-    const uint32_t n_batch  = params.n_batch;
++//helper functions
++//
+ 
+-    if (params.embedding ||
+-            (params.pooling_type != LLAMA_POOLING_TYPE_UNSPECIFIED && params.pooling_type != LLAMA_POOLING_TYPE_NONE)) {
+-        return n_batch;
+-    }
++workload_Class classify_task() {
++    const char * env = getenv("GPU_PHASE_WORKLOAD_CLASS");
+ 
+-    uint32_t n_outputs_per_seq = 1;
++    if (env && strcmp(env, "LC") == 0) return workload_Class::LC;
++    if (env && strcmp(env, "BE") == 0) return workload_Class::BE;
+ 
+-    for (const auto type : params.speculative.types) {
+-        switch (type) {
+-            case COMMON_SPECULATIVE_TYPE_DRAFT_SIMPLE:
+-            case COMMON_SPECULATIVE_TYPE_DRAFT_EAGLE3:
+-            case COMMON_SPECULATIVE_TYPE_DRAFT_MTP:
+-                n_outputs_per_seq = std::max<uint32_t>(n_outputs_per_seq, 1 + std::max(0, params.speculative.draft.n_max));
+-                break;
+-            case COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE:
+-                n_outputs_per_seq = std::max<uint32_t>(n_outputs_per_seq, 1 + params.speculative.ngram_simple.size_m);
+-                break;
+-            case COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K:
+-                n_outputs_per_seq = std::max<uint32_t>(n_outputs_per_seq, 1 + params.speculative.ngram_map_k.size_m);
+-                break;
+-            case COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K4V:
+-                n_outputs_per_seq = std::max<uint32_t>(n_outputs_per_seq, 1 + params.speculative.ngram_map_k4v.size_m);
+-                break;
+-            case COMMON_SPECULATIVE_TYPE_NGRAM_MOD:
+-                n_outputs_per_seq = std::max<uint32_t>(n_outputs_per_seq, 1 + std::max(0, params.speculative.ngram_mod.n_max));
+-                break;
+-            case COMMON_SPECULATIVE_TYPE_NGRAM_CACHE:
+-                n_outputs_per_seq = std::max<uint32_t>(n_outputs_per_seq, 1 + 8);
+-                break;
+-            case COMMON_SPECULATIVE_TYPE_NONE:
+-            case COMMON_SPECULATIVE_TYPE_COUNT:
+-                break;
+-        }
+-    }
++    return workload_Class::BE;
++}
++
++granularity classify_granularity() {
++    const char * env = getenv("GPU_PHASE_GRANULARITY");
+ 
+-    const uint64_t n_outputs = (uint64_t) params.n_parallel * n_outputs_per_seq;
++    if (env && strcmp(env, "SHORT") == 0) return granularity::SHORT;
++    if (env && strcmp(env, "LONG") == 0) return granularity::LONG;
+ 
+-    return std::max<uint32_t>(1, std::min<uint64_t>(n_batch, n_outputs));
++    return granularity::SHORT;
+ }
+ 
++
+ // state diagram: https://github.com/ggml-org/llama.cpp/pull/9283
+ enum slot_state {
+     SLOT_STATE_IDLE,
+@@ -101,6 +80,10 @@ struct server_slot {
+     llama_context * ctx_tgt = nullptr;
+     llama_context * ctx_dft = nullptr;
+ 
++    // my changes
++    bool activePhase = false;
++    phaseID activePhaseId;
++
+     // multimodal
+     mtmd_context * mctx = nullptr;
+ 
+@@ -674,6 +657,8 @@ public:
+     //  - and, with thread-safe APIs (e.g., tokenizer calls)
+     llama_model * model_tgt = nullptr;
+ 
++    phaseManager llamaPhaseManager;
++
+     mtmd_context * mctx = nullptr;
+     const llama_vocab * vocab = nullptr;
+ 
+@@ -747,6 +732,14 @@ private:
+ 
+     bool sleeping = false;
+ 
++    void release_slot_with_phase_end(server_slot& slot){
++        if(slot.activePhase){
++            llamaPhaseManager.phaseEnd(slot.activePhaseId);
++            slot.activePhase = false;
++        }
++        slot.release();
++    }
++
+     void destroy() {
+         spec.reset();
+         ctx_dft.reset();
+@@ -796,7 +789,6 @@ private:
+         SRV_INF("loading model '%s'\n", params.model.path.c_str());
+ 
+         params_base = params;
+-        params_base.n_outputs_max = server_n_outputs_max(params_base);
+ 
+         std::string & mmproj_path = params_base.mmproj.path;
+         bool has_mmproj = !mmproj_path.empty();
+@@ -862,10 +854,6 @@ private:
+                     measure_model_bytes = false;
+                 }
+ 
+-                if (!has_draft) {
+-                    params_dft.n_outputs_max = params_base.n_parallel;
+-                }
+-
+                 auto mparams_dft = common_model_params_to_llama(params_dft);
+                 auto cparams_dft = common_context_params_to_llama(params_dft);
+                 if (spec_mtp) {
+@@ -989,11 +977,10 @@ private:
+                     params_base.model.path.c_str());
+ 
+             auto cparams_mtp = common_context_params_to_llama(params_base);
+-            cparams_mtp.ctx_type      = LLAMA_CONTEXT_TYPE_MTP;
+-            cparams_mtp.type_k        = params_base.speculative.draft.cache_type_k;
+-            cparams_mtp.type_v        = params_base.speculative.draft.cache_type_v;
+-            cparams_mtp.n_rs_seq      = 0;
+-            cparams_mtp.n_outputs_max = params_base.n_parallel;
++            cparams_mtp.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
++            cparams_mtp.type_k   = params_base.speculative.draft.cache_type_k;
++            cparams_mtp.type_v   = params_base.speculative.draft.cache_type_v;
++            cparams_mtp.n_rs_seq = 0;
+ 
+             ctx_dft.reset(llama_init_from_model(model_tgt, cparams_mtp));
+             if (ctx_dft == nullptr) {
+@@ -1783,7 +1770,7 @@ private:
+         return true;
+     }
+ 
+-    void send_partial_response(server_slot & slot, const completion_token_output & tkn, bool is_progress, bool is_begin = false) {
++    void send_partial_response(server_slot & slot, const completion_token_output & tkn, bool is_progress) {
+         auto res = std::make_unique<server_task_result_cmpl_partial>();
+ 
+         res->id    = slot.task->id;
+@@ -1795,9 +1782,6 @@ private:
+             res->progress.cache     = slot.n_prompt_tokens_cache;
+             res->progress.processed = slot.prompt.tokens.size();
+             res->progress.time_ms   = (ggml_time_us() - slot.t_start_process_prompt) / 1000;
+-        }
+-        if (is_begin) {
+-            res->is_begin = true;
+         } else {
+             res->content = tkn.text_to_send;
+             res->tokens  = { tkn.tok };
+@@ -2085,6 +2069,8 @@ private:
+                         }
+                     }
+ 
++                    phaseID id = llamaPhaseManager.phaseBegin("LLAMA_REQUEST", classify_task(), classify_granularity(), true);
++
+                     const int id_slot = task.id_slot;
+                     const int id_task = task.id;
+ 
+@@ -2133,6 +2119,8 @@ private:
+                             }
+                         }
+                     }
++                    slot->activePhase = true;
++                    slot->activePhaseId = id;
+                 } break;
+             case SERVER_TASK_TYPE_CANCEL:
+                 {
+@@ -2390,7 +2378,7 @@ private:
+                     // this check is redundant (for good)
+                     // we should never get here, because generation should already stopped in process_token()
+                     send_error(slot, "context shift is disabled", ERROR_TYPE_SERVER);
+-                    slot.release();
++                    release_slot_with_phase_end(slot);
+                     continue;
+                 }
+ 
+@@ -2402,7 +2390,7 @@ private:
+ 
+                 if (slot.task->is_parent() || slot.task->is_child()) {
+                     send_error(slot, "context shift cannot be used for shared prompt", ERROR_TYPE_SERVER);
+-                    slot.release();
++                    release_slot_with_phase_end(slot);
+                     continue;
+                 }
+ 
+@@ -2649,7 +2637,7 @@ private:
+                         // TODO: support memory-less logits computation
+                         if (slot.task->need_logits() && !llama_get_memory(ctx_tgt)) {
+                             send_error(slot, "the current context does not logits computation. skipping", ERROR_TYPE_SERVER);
+-                            slot.release();
++                            release_slot_with_phase_end(slot);
+                             continue;
+                         }
+ 
+@@ -2661,7 +2649,7 @@ private:
+                                                "size (current batch size: %d)",
+                                                slot.task->n_tokens(), n_ubatch),
+                                            ERROR_TYPE_SERVER);
+-                                slot.release();
++                                release_slot_with_phase_end(slot);
+                                 continue;
+                             }
+ 
+@@ -2672,7 +2660,7 @@ private:
+                                         "input (%d tokens) is larger than the max context size (%d tokens). skipping",
+                                         slot.task->n_tokens(), slot.n_ctx),
+                                     ERROR_TYPE_EXCEED_CONTEXT_SIZE);
+-                                slot.release();
++                                release_slot_with_phase_end(slot);
+                                 continue;
+                             }
+                         } else {
+@@ -2682,7 +2670,7 @@ private:
+                                                          "tokens), try increasing it",
+                                                          slot.task->n_tokens(), slot.n_ctx),
+                                            ERROR_TYPE_EXCEED_CONTEXT_SIZE);
+-                                slot.release();
++                                release_slot_with_phase_end(slot);
+                                 continue;
+                             }
+ 
+@@ -2880,15 +2868,10 @@ private:
+ 
+                         slot.prompt.tokens.keep_first(n_past);
+ 
++                        // send initial 0% progress update if needed
+                         // this is to signal the client that the request has started processing
+-                        if (slot.task->params.stream) {
+-                            if (slot.task->params.return_progress) {
+-                                // send initial 0% progress update if needed
+-                                send_partial_response(slot, {}, true);
+-                            } else {
+-                                // otherwise, for streaming without progress, signal HTTP to send the headers (i.e. 200 status)
+-                                send_partial_response(slot, {}, false, true);
+-                            }
++                        if (slot.task->params.stream && slot.task->params.return_progress) {
++                            send_partial_response(slot, {}, true);
+                         }
+                     }
+ 
+@@ -3165,10 +3148,22 @@ private:
+                 batch.logits   + i,
+             };
+ 
+-            const int ret = llama_decode(ctx_tgt, batch_view);
++            int ret;
++            {
++                phaseGuard decode_guard(
++                    llamaPhaseManager,
++                    "LLAMA_DECODE",
++                    classify_task(),
++                    classify_granularity(),
++                    false
++                );
++
++                ret = llama_decode(ctx_tgt, batch_view);
++            }
+ 
+             metrics.on_decoded(slots);
+ 
++
+             if (ret != 0) {
+                 {
+                     std::string err;
+@@ -3378,7 +3373,7 @@ private:
+                     slot.print_timings();
+                     send_final_response(slot);
+                     metrics.on_prediction(slot);
+-                    slot.release();
++                    release_slot_with_phase_end(slot);
+ 
+                     continue;
+                 }
+@@ -3802,9 +3797,7 @@ std::unique_ptr<server_res_generator> server_routes::handle_completions_impl(
+         // next responses are streamed
+         // to be sent immediately
+         json first_result_json = first_result->to_json();
+-        if (first_result_json == nullptr) {
+-            res->data = ""; // simply send HTTP headers and status code
+-        } else if (res_type == TASK_RESPONSE_TYPE_ANTHROPIC) {
++        if (res_type == TASK_RESPONSE_TYPE_ANTHROPIC) {
+             res->data = format_anthropic_sse(first_result_json);
+         } else if (res_type == TASK_RESPONSE_TYPE_OAI_RESP) {
+             res->data = format_oai_resp_sse(first_result_json);
+@@ -4854,3 +4847,4 @@ std::unique_ptr<server_res_generator> server_routes::handle_embeddings_impl(cons
+     res->ok(root);
+     return res;
+ }
++
